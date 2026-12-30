@@ -29,4 +29,4 @@ apt install -y \
 
 echo
 echo "Done. System dependencies installed."
-echo "Next: uv pip install reachy-mini --python reachy_mini_env/bin/python"
+echo "Next: uv sync"  # creates .venv from pyproject.toml/uv.lock

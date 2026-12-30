@@ -12,7 +12,7 @@
 # conversation voice) plays through the Reachy Mini Audio card's PCM control.
 # Card number can shift between boots, so find it by name. -M = mapped
 # (dB-linear) percentage — this matches the old laptop's volume command.
-SPEAKER_PCM_LEVEL=85  # mapped %; 85% ≈ -4 dB (old laptop default; 62% raw ≈ -23 dB was too quiet)
+SPEAKER_PCM_LEVEL=100  # mapped %; 100% = 0 dB = hardware max (Marvin's voice gets extra software gain via VOICE_GAIN in src/audio.py)
 CARD=$(aplay -l 2>/dev/null | grep -m1 "Reachy Mini Audio" | sed -E 's/card ([0-9]+).*/\1/')
 if [ -n "$CARD" ]; then
     amixer -c "$CARD" set -M PCM "$SPEAKER_PCM_LEVEL" unmute >/dev/null

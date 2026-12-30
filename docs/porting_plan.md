@@ -27,9 +27,8 @@ old "zero-audio" failure mode) while motors kept working. Working sequence:
 3. Restart the daemon (`script/start_daemon.sh`), verify with
    `script/print_audio_sample.sh` (talk during the 4s window)
 
-If the failure recurs frequently, revisit `run_reachy_supervisor.py` as a
-Pi 5 watchdog (it currently embeds the old laptop's reset logic) — the
-sequence above is what it should automate.
+If the failure recurs frequently, write a Pi 5 supervisor (step 9) to
+automate that sequence.
 
 ## 3. ✅ Speaker output
 
@@ -110,8 +109,9 @@ mic/speaker/robot on one side, the realtime connection on the other.
   user transcribed live → `show_emotion` played → `end_conversation`
   honored → sleep. Both the openai runtime surface and the ported robot
   code held up
-- Speaker volume restored to the old laptop's level (`amixer set -M PCM
-  85%` ≈ -4 dB) — now in `start_daemon.sh`
+- Speaker volume: hardware PCM at 0 dB (`amixer set -M PCM 100%`, in
+  `start_daemon.sh`) + software `VOICE_GAIN` (×1.5, in `src/audio.py`) for
+  Marvin's voice — two knobs, both reachable
 
 ## 7. ◻ (Optional) Direction of Arrival
 
@@ -141,5 +141,13 @@ in increasing order of change:
      access key (philosophy/deployment trade-off to weigh)
 
 Constraints: `models/` holds user-trained/third-party assets — never delete
-them; any swap must keep the assistant's audio path (PyAudio 16 kHz mono
-chunks) as the input contract.
+them; any swap must keep the assistant's audio path (SDK LOCAL media,
+float32 16 kHz stereo chunks via `reachy.media.get_audio_sample()`) as
+the input contract.
+
+## 9. ◻ Pi 5 supervisor
+
+The laptop-era `run_reachy_supervisor.py` was deleted in the Pi 5 cleanup
+(preserved in git history). If Marvin runs unattended, write a fresh one:
+start the daemon + `main.py`, catch `ZERO_AUDIO_EXIT_CODE` (42), run
+`script/reset_reachy_usb.sh`, restart the daemon, loop.

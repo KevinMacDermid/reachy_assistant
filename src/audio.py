@@ -37,6 +37,7 @@ WAKE_THRESHOLD=0.3
 OPENAI_SAMPLE_RATE = 24000  # OpenAI realtime conversations only support this sample rate
 OPENAI_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe-2025-12-15"
 OPENAI_VOICE = "marin"
+VOICE_GAIN = 1.5  # software gain for Marvin's voice; hardware PCM sits at 0 dB, so this is the loudness knob
 
 # Exit code for supervisor to detect zero-audio failures.
 ZERO_AUDIO_EXIT_CODE = 42
@@ -363,6 +364,9 @@ async def send_audio_speaker(
 
         # The speaker appsrc expects interleaved frames matching the device
         # channel count (the Reachy audio device runs 2 channels)
+        # Final loudness knob — hardware PCM runs at 0 dB, so this gain
+        # (clipped) is what sets Marvin's voice level
+        output = np.clip(output * VOICE_GAIN, -1.0, 1.0)
         output = output.reshape(-1)
         if speaker_channels == 2:
             output = np.stack([output, output], axis=1)

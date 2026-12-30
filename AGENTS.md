@@ -31,8 +31,8 @@ A voice assistant for a **Reachy Mini Lite** robot (Pollen Robotics). The robot 
 - `main.py` — main entry point. Runs the conversation loop over the OpenAI **Realtime API** (`gpt-realtime`): streams mic audio in, plays model audio out, drives robot behaviors (emotion moves, antenna wiggles, lights) in response to events.
 - `src/audio.py` — audio plumbing: wake word detection (OpenWakeWord), sending audio to OpenAI and to the speaker, session config for the realtime API, conversation modes (voice/text).
 - `tools/` — robot effect tool handlers exposed to the model via MCP-style function tools: `lights.py` (LED state via flux_led), `emotions.py` (recorded moves from `pollen-robotics/reachy-mini-emotions-library`).
-- `script/` — operational helpers: `install_system_deps.sh` (one-time apt packages), `start_daemon.sh` (runs `reachy-mini-daemon` with media; the webrtcsink ERROR in its log is expected noise on the Pi 5), `test_connection.py` (connect + antenna wiggle sanity check), `test_local_media.py` (LOCAL audio backend check), `scan_motor_bus.py` (raw motor-bus probe), `reset_reachy_usb.sh` (USB hub reset — fixes the zero-audio mic failure), audio debugging scripts.
-- `run_reachy_supervisor.py` — always-on mode: runs the daemon + `main.py`, watches for the "zero audio" failure mode and resets the USB hub. Hardcoded to the old laptop's parameters — needs review for the Pi 5.
+- `script/` — operational helpers: `install_system_deps.sh` (one-time apt packages), `start_daemon.sh` (daemon bringup + speaker volume; the webrtcsink ERROR in its log is expected Pi 5 noise), `reset_reachy_usb.sh` (USB hub reset — the zero-audio mic failure remedy), `test_connection.py` (motors + antenna wiggle), `test_local_media.py` (LOCAL audio backend), `test_wakeword.py` (mic + wake word), `test_realtime.py` (OpenAI realtime, no robot), `test_behaviors.py` (all main.py robot call sites), `print_audio_sample.sh` (mic level check), `scan_motor_bus.py` (raw motor-bus probe).
+- `run_reachy_supervisor.py` was deleted in the Pi 5 cleanup — always-on mode doesn't exist yet; write a fresh Pi 5 supervisor before running unattended (see plan step 9).
 - `models/` — local OpenWakeWord `.onnx` models.
 
 ## Running
@@ -45,7 +45,7 @@ uv run python script/test_connection.py    # sanity check: connect + antenna wig
 uv run python main.py                      # assistant (⚠ NOT yet ported to the new SDK)
 ```
 
-`main.py` exits with `ZERO_AUDIO_EXIT_CODE` when the mic stops producing samples — that's the signal the supervisor uses to decide a USB reset is needed. `run_reachy_supervisor.py` is still hardcoded to the old laptop and needs a Pi 5 rewrite before it's usable.
+`main.py` exits with `ZERO_AUDIO_EXIT_CODE` when the mic stops producing samples. The old laptop-era supervisor was deleted in the Pi 5 cleanup — write a fresh one (start daemon + main.py, catch `ZERO_AUDIO_EXIT_CODE`, run `reset_reachy_usb.sh`, restart) before running Marvin unattended. The old implementation remains in git history.
 
 ## Current Work: Porting to new library versions
 
@@ -53,7 +53,7 @@ The step-by-step status lives in **`docs/porting_plan.md`** (checklist: env ✅,
 
 When making changes, assume the goal is to get this running on current versions:
 
-- **`pyproject.toml` is updated and verified: `reachy-mini==1.16.0`, Python 3.11–3.12, and `uv sync` builds the full stack** (requires the system packages from `script/install_system_deps.sh` first). The project `.venv` connects to the robot. `reachy_mini_env/` was a scratch env from before the pyproject update — delete it once nothing references it.
+- **`pyproject.toml` is updated and verified: `reachy-mini==1.16.0`, Python 3.11–3.12, and `uv sync` builds the full stack** (requires the system packages from `script/install_system_deps.sh` first). The project `.venv` connects to the robot.
 - System packages needed for the new SDK (installed via `script/install_system_deps.sh`): cairo/gobject dev headers (pycairo/pygobject builds), `gir1.2-gstreamer-1.0` + `gir1.2-gst-plugins-base-1.0` (Gst/GstApp/GstPbutils typelibs), `portaudio19-dev`.
 - **Daemon-first workflow** (the `spawn_daemon=True` path is unreliable here): start the daemon with `uv run ./script/start_daemon.sh` (media enabled; the webrtcsink ERROR in its log is expected on the Pi 5), wait for `mDNS service registered` in its log, then connect from Python. `ReachyMini()` defaults to localhost-first auto-connect, which works.
 - **Connect with `ReachyMini(media_backend="local")`** — audio stays coupled via `reachy.media` (client-side GStreamer): `get_audio_sample()` returns float32 stereo chunks at 16 kHz (10 ms), `push_audio_sample()` plays float32, DoA is available (needs udev rules for raw USB access). Verified by `script/test_local_media.py`. The daemon must run WITH media for this. Fallback if ever needed: `no_media` + PyAudio (the daemon then releases the devices).
