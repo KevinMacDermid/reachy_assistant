@@ -62,14 +62,25 @@ Two independent axes (reachy-mini calls vs OpenAI Realtime surface). Port
 and verify each separately so any failure is immediately attributable —
 never change both at once.
 
-**Phase A — reachy-mini only (openai code untouched):**
-- All old openai imports still resolve against installed openai 3.76.1,
-  so the old realtime code is left as-is initially
-- Port: `ReachyMini()` construction (`media_backend="no_media"`), wake word
-  loop → PyAudio (pattern from `script/test_wakeword.py`), speaker output,
-  movement/emotion/lights call sites, wake/sleep lifecycle
-- Verify *without* openai: a robot-behavior script that exercises every
-  reachy-mini call site `main.py` uses, driven by fake events
+**Phase A — reachy-mini 1.16 via `media_backend="local"` (audio stays
+SDK-coupled):**
+- ✅ Decision verified empirically (`script/test_local_media.py`): LOCAL
+  backend works on the Pi 5 — mic via `get_audio_sample()` (16 kHz float32
+  stereo, 10 ms pull-based chunks), speaker via `push_audio_sample()`, all
+  GStreamer elements present incl. AEC (`webrtcdsp`). The old code's audio
+  structure survives; openai code untouched (Phase B verified separately)
+- Daemon runs **with** media (drop `--no-media` from `start_daemon.sh` —
+  done); the webrtcsink ERROR in its log is expected Pi 5 noise
+- `main.py`: `ReachyMini(media_backend="local", automatic_body_yaw=True)`;
+  `reachy.stop_recording()` → `reachy.media.stop_recording()`; verify
+  `RecordedMoves` / `async_play_move` / `wake_up` / `goto_sleep` signatures
+- `src/audio.py`: keep the `reachy.media.*` structure; adapt loops to the
+  10 ms pull-based chunks — drain `get_audio_sample()` continuously,
+  accumulate to 1280-sample windows for openwakeword; `ZeroAudioError`
+  becomes a consecutive-zero-chunks window check (10 ms chunks make a
+  single all-zero chunk unremarkable)
+- Verify robot calls without openai: a robot-behavior script that exercises
+  every reachy-mini call site `main.py` uses, driven by fake events
 - Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
   so any error at this point is on the openai axis
 
@@ -94,7 +105,15 @@ mic/speaker/robot on one side, the realtime connection on the other.
 - `.env` with `OPENAI_API_KEY` (never commit)
 - `uv run python main.py` → wake word → conversation → robot behaviors
 
-## 7. ◻ (Optional) Wake word modernization
+## 7. ◻ (Optional) Direction of Arrival
+
+After the basics work. `get_DoA()` is blocked only by udev permissions
+(ReSpeaker raw USB access, `Errno 13`). Restore the old laptop's udev rules
+(see `docs/frisket_notes.md`, the `SUBSYSTEM=="usb" ATTRS{idVendor}=="38fb"`
+line) via a small `sudo` install script, then re-enable the DoA-gated body
+yaw in `listen_for_wakeword` (currently commented out in `src/audio.py`).
+
+## 8. ◻ (Optional) Wake word modernization
 
 Only if openwakeword proves unmaintained or flaky in practice. Options,
 in increasing order of change:

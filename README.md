@@ -69,16 +69,13 @@ OPENAI_API_KEY=sk-...
 ## How it fits together
 
 - The daemon (`reachy-mini-daemon`) owns the hardware: motors over the serial
-  bus, camera, mic/speaker.
-- The assistant connects as a client and runs its own audio path
-  (PyAudio + OpenWakeWord for the wake word, in `models/`), so it asks the
-  daemon for `media_backend="no_media"` — the documented mode that releases
-  the mic/camera for direct access.
-- The robot's WebRTC media server is intentionally not used; building the
-  required GStreamer Rust plugin on the Pi is only worth it for SDK
-  camera/streaming features (see the
-  [GStreamer installation docs](https://huggingface.co/docs/reachy_mini/v1.16.0/SDK/gstreamer-installation)
-  if that changes).
+  bus, camera, mic/speaker status. It logs a webrtcsink ERROR on the Pi 5
+  (WebRTC media server can't start — Rust GStreamer plugin unavailable for
+  ARM64); that's harmless for us, only remote/WebRTC clients would care.
+- The assistant connects with `media_backend="local"` — audio stays coupled
+  through `reachy.media` (client-side GStreamer): mic in via
+  `get_audio_sample()` (16 kHz float32 stereo), speaker out via
+  `push_audio_sample()`. Verified by `script/test_local_media.py`.
 
 ## Troubleshooting
 
