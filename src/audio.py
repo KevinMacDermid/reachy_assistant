@@ -57,7 +57,7 @@ for tool in asyncio.run(LIGHTS_MCP.list_tools()):
         RealtimeFunctionToolParam(
             name=tool.name,
             description=tool.description,
-            parameters=tool.inputSchema,
+            parameters=tool.input_schema,
             type="function",
         )
     )
@@ -66,7 +66,7 @@ for tool in asyncio.run(EMOTIONS_MCP.list_tools()):
         RealtimeFunctionToolParam(
             name=tool.name,
             description=tool.description,
-            parameters=tool.inputSchema,
+            parameters=tool.input_schema,
             type="function",
         )
     )
@@ -192,17 +192,24 @@ def listen_for_wakeword(reachy: ReachyMini) -> float:
     Returns:
         direction_of_arrival: The direction the sound came from
     """
-    mic_rate = reachy.media.get_input_audio_samplerate()
-    frames = 1280 * 8  # OpenWakeWord wants multiples of 1280 samples -> longer means more latency
-    delay_s = frames / mic_rate
-    time.sleep(delay_s)
     doa = 0
 
     logger.info(f"Starting wakeword listening using model {WAKE_MODEL_NAME}")
+    # The 1.16 LOCAL media backend delivers small pull-based chunks
+    # (~10 ms). OpenWakeWord wants >=1280-sample windows, so accumulate.
+    window_size = 1280
+    pending: list[np.ndarray] = []
+    pending_len = 0
+    # A live mic never produces long runs of exactly-zero samples; a run of
+    # digital silence means the USB audio device is wedged (the failure the
+    # supervisor resets on).
+    silent_windows = 0
+    max_silent_windows = 50  # 50 * 80 ms = 4 s
+
     while True:
-        # Get audio
         chunk = reachy.media.get_audio_sample()
         if chunk is None:
+            time.sleep(0.01)
             continue
 
         #doa = reachy.media.get_DoA()[0]
@@ -211,26 +218,38 @@ def listen_for_wakeword(reachy: ReachyMini) -> float:
         if chunk.ndim == 2:
             chunk = chunk[:, 0]
 
-        # Scale to int16
-        if chunk.dtype != np.int16:
-            # Reachy’s audio is float32 in [-1, 1]; scale and clip before casting
-            chunk = np.clip(chunk, -1.0, 1.0)
-            chunk = (chunk * np.iinfo(np.int16).max).astype(np.int16, copy=False)
+        pending.append(chunk.astype(np.float32, copy=False))
+        pending_len += len(chunk)
+        if pending_len < window_size:
+            continue
 
-        if np.all(chunk == 0):
-            logger.error("All audio samples are zero going to wake word model!")
-            raise ZeroAudioError("Zero audio samples detected")
+        data = np.concatenate(pending)
+        window = data[:window_size]
+        rest = data[window_size:]
+        pending = [rest] if rest.size else []
+        pending_len = rest.size
+
+        # Scale to int16
+        # Reachy's audio is float32 in [-1, 1]; scale and clip before casting
+        window = np.clip(window, -1.0, 1.0)
+        pcm = (window * np.iinfo(np.int16).max).astype(np.int16, copy=False)
+
+        if np.all(window == 0):
+            silent_windows += 1
+            if silent_windows >= max_silent_windows:
+                logger.error("All audio samples are zero going to wake word model!")
+                raise ZeroAudioError("Zero audio samples detected")
+        else:
+            silent_windows = 0
 
         # OpenWakeWord model has buffer internally, so just send latest chunk
-        pred = WAKE_MODEL.predict(chunk)[WAKE_MODEL_NAME]
+        pred = WAKE_MODEL.predict(pcm)[WAKE_MODEL_NAME]
 
         logger.debug(f"Wake prediction = {pred}")
         if pred >= WAKE_THRESHOLD:
             logger.info(f"Wake word detected with DoA {doa}")
             WAKE_MODEL.reset()  # reset the wake model's internal buffer
             break
-
-        time.sleep(delay_s)
 
     logger.info("Wakeword Received!")
     #reachy.set_target_body_yaw(-1 * doa)
@@ -243,34 +262,45 @@ async def send_audio_openai(
         conn: AsyncRealtimeConnection):
     """Continuously poll mic and send to OpenAI."""
     mic_rate = reachy.media.get_input_audio_samplerate()
+    # The 1.16 LOCAL media backend delivers small pull-based chunks
+    # (~10 ms). Resample/convert/send in ~64 ms blocks.
+    block_size = 1024
+    pending: list[np.ndarray] = []
+    pending_len = 0
     try:
         while not stop_event.is_set():
             chunk = reachy.media.get_audio_sample()
-
             if chunk is None:
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.01)
                 continue
 
             # Take a single channel
             if chunk.ndim == 2:
                 chunk = chunk[:, 0]
 
+            pending.append(chunk.astype(np.float32, copy=False))
+            pending_len += len(chunk)
+            if pending_len < block_size:
+                continue
+
+            data = np.concatenate(pending)
+            pending, pending_len = [], 0
+
             # Resample to 24kHz if necessary
             if mic_rate != OPENAI_SAMPLE_RATE:
-                num_samples = int(len(chunk) * OPENAI_SAMPLE_RATE / mic_rate)
-                chunk = resample(chunk, num_samples)
+                num_samples = int(len(data) * OPENAI_SAMPLE_RATE / mic_rate)
+                data = resample(data, num_samples)
 
             # Scale to int16
-            if chunk.dtype != np.int16:
-                # Reachy’s audio is float32 in [-1, 1]; scale and clip before casting
-                chunk = np.clip(chunk, -1.0, 1.0)
-                chunk = (chunk * np.iinfo(np.int16).max).astype(np.int16, copy=False)
+            # Reachy’s audio is float32 in [-1, 1]; scale and clip before casting
+            data = np.clip(data, -1.0, 1.0)
+            data = (data * np.iinfo(np.int16).max).astype(np.int16, copy=False)
 
             # Encode and put in buffer
-            if np.all(chunk == 0):
+            if np.all(data == 0):
                 print("Transcribe chunk is all zeroes")
 
-            base64_audio = base64.b64encode(chunk.tobytes()).decode("utf-8")
+            base64_audio = base64.b64encode(data.tobytes()).decode("utf-8")
             await conn.input_audio_buffer.append(audio=base64_audio)
 
     except ConnectionClosedOK:
@@ -287,6 +317,7 @@ async def send_audio_speaker(
     """Outputs the audio to the reachy speaker in chunks"""
     # Create a pitch shifter for cute voice effect
     speaker_rate = reachy.media.get_output_audio_samplerate()
+    speaker_channels = reachy.media.get_output_channels()
     pitch_shifter = Pedalboard([PitchShift(semitones=5)])
     while True:
         if stop_event.is_set():
@@ -296,7 +327,6 @@ async def send_audio_speaker(
         if output is None:
             return None
 
-        last_activity_time = asyncio.get_event_loop().time()
         # Scale to float32 in range -1 to 1
         output = (output / np.iinfo(np.int16).max).astype(np.float32, copy=False)
         output = np.clip(output, -1.0, 1.0)
@@ -304,10 +334,16 @@ async def send_audio_speaker(
         # Apply pitch shift for cute effect (maintains state across chunks to avoid discontinuities)
         output = pitch_shifter(output.T, OPENAI_SAMPLE_RATE).T
 
-        # Resample to 24kHz if necessary
+        # Resample to the speaker rate if necessary
         if speaker_rate != OPENAI_SAMPLE_RATE:
             num_samples = int(len(output) * speaker_rate / OPENAI_SAMPLE_RATE)
             output = resample(output, num_samples)
-        reachy.media.push_audio_sample(output)
+
+        # The speaker appsrc expects interleaved frames matching the device
+        # channel count (the Reachy audio device runs 2 channels)
+        output = output.reshape(-1)
+        if speaker_channels == 2:
+            output = np.stack([output, output], axis=1)
+        reachy.media.push_audio_sample(output.astype(np.float32, copy=False))
 
 

@@ -1,10 +1,10 @@
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 import subprocess
 from pydantic import BaseModel, Field
 
-LIGHTS_MCP = FastMCP("Lights Server")
+LIGHTS_MCP = MCPServer("Lights Server")
 DEFAULT_IP = "192.168.1.201"
 
 class LightState(BaseModel):
