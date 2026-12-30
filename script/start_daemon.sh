@@ -10,11 +10,12 @@
 
 # Robot speaker volume — everything (wake/sleep chimes, emotion sounds,
 # conversation voice) plays through the Reachy Mini Audio card's PCM control.
-# Card number can shift between boots, so find it by name.
-SPEAKER_PCM_LEVEL=45  # 0-60; 45 = -15 dB (was 37/-23 dB, "a little quiet")
+# Card number can shift between boots, so find it by name. -M = mapped
+# (dB-linear) percentage — this matches the old laptop's volume command.
+SPEAKER_PCM_LEVEL=85  # mapped %; 85% ≈ -4 dB (old laptop default; 62% raw ≈ -23 dB was too quiet)
 CARD=$(aplay -l 2>/dev/null | grep -m1 "Reachy Mini Audio" | sed -E 's/card ([0-9]+).*/\1/')
 if [ -n "$CARD" ]; then
-    amixer -c "$CARD" set PCM "$SPEAKER_PCM_LEVEL" unmute >/dev/null
+    amixer -c "$CARD" set -M PCM "$SPEAKER_PCM_LEVEL" unmute >/dev/null
 fi
 
 uv run reachy-mini-daemon

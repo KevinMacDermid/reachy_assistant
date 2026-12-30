@@ -56,7 +56,7 @@ sequence above is what it should automate.
   media API (`reachy.media.get_audio_sample()`) — it must move to PyAudio
   (the pattern `script/test_wakeword.py` demonstrates) in step 5
 
-## 5. ⏳ Port `main.py` + `src/audio.py` — phased, one axis at a time
+## 5. ✅ Port `main.py` + `src/audio.py` — phased, one axis at a time
 
 Two independent axes (reachy-mini calls vs OpenAI Realtime surface). Port
 and verify each separately so any failure is immediately attributable —
@@ -88,26 +88,30 @@ SDK-coupled):**
 - ◻ Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
   so any error at this point is on the openai axis
 
-**Phase B — openai surface: runtime-verified, likely a no-op.**
+**Phase B — openai surface: runtime-verified.**
 - ✅ `script/test_realtime.py` (live API, no robot) passed all checkpoints
   on openai 3.76.1: connect, `session.update` with the *old* param
   structure (accepted as-is), `input_audio_buffer.append`, forced speech
   response, forced function call. `conn.close()` is async now — old code
   already awaits it. Live API emits `response.output_audio.delta` (old
   code checks both names — OK)
-- ◻ Remaining, verified during Phase A's end-to-end run: transcription
-  events with real speech, and text output mode (BEBOOP) — synthetic
-  noise can't exercise either
-- If the e2e run hits openai errors, fix all call sites in one pass
-  (`src/audio.py` is the hot spot)
+- ✅ End-to-end run (step 6) verified the rest live: transcription events
+  with real speech (`conversation.item.input_audio_transcription.completed`
+  firing), voice output mode, `show_emotion` / `change_conversation_mode` /
+  `end_conversation` tool calls all working in a real conversation
 
 The two axes meet only in `main.py`'s event loop, so the seams stay narrow:
 mic/speaker/robot on one side, the realtime connection on the other.
 
-## 6. ◻ End-to-end run
+## 6. ✅ End-to-end run
 
-- `.env` with `OPENAI_API_KEY` (never commit)
-- `uv run python main.py` → wake word → conversation → robot behaviors
+- ✅ First full conversation on the Pi 5 (log: `/tmp/marvin.log`): wake
+  word → BEBOOP start → model switched itself to VOICE → greeting spoken →
+  user transcribed live → `show_emotion` played → `end_conversation`
+  honored → sleep. Both the openai runtime surface and the ported robot
+  code held up
+- Speaker volume restored to the old laptop's level (`amixer set -M PCM
+  85%` ≈ -4 dB) — now in `start_daemon.sh`
 
 ## 7. ◻ (Optional) Direction of Arrival
 
