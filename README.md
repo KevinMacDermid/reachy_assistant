@@ -1,69 +1,94 @@
 # Reachy Mini Assistant
-This is a small project to set up the Reachy Mini robot as a voice assistant
 
+A voice assistant for the **Reachy Mini Lite** (Pollen Robotics), hosted on a
+**Raspberry Pi 5** so the robot is portable. Streams mic audio to the OpenAI
+Realtime API, plays the model's voice through the robot's speaker, and drives
+robot behaviors (emotion moves, antenna wiggles, lights) in response to the
+conversation.
 
-## Wake Word
-Using OpenWakeWord models, here's a Reachy specific one someone trained
-https://huggingface.co/spaces/luisomoreau/hey_reachy_wake_word_detection
+The Reachy Mini Lite is the tethered version — no built-in computer, all
+intelligence runs on the host (the Pi 5).
 
+## Hardware setup
 
-# Installation
-## Install PortAudio
-This is required for OpenWakeWord, and is not installed automatically.
+1. **Power the robot from a wall outlet** using its power supply, and turn it
+   on with its power button. The USB cable is data-only: the robot's USB
+   devices will enumerate even when motor power is off, so "plugged in" is not
+   the same as "on".
+2. Connect the USB cable from the robot to the Pi 5.
+3. Your user needs to be in the `dialout` group to access the motor bus
+   (`/dev/ttyACM0`) — the default `pi` user already is.
+
+## Installation
+
+One-time system packages (headers and typelibs needed to build the Python
+dependencies):
 
 ```bash
-sudo apt install portaudio19-dev
+sudo ./script/install_system_deps.sh
 ```
 
-## Install Python-SDK
-https://github.com/pollen-robotics/reachy_mini/blob/develop/docs/SDK/installation.md
+Then the Python environment:
 
-**That includes instructions for allowing access to the USB**
-
-Had and issue with Direction of Arrival with USB permissions, 
-had to update /etc/udev/rules.d/99-reachy-mini.rules to
-```
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", MODE="0666", GROUP="dialout"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="38fb", ATTRS{idProduct}=="1001", MODE="0666", GROUP="dialout"
-# Target the raw USB hardware (usb) - This fixes the USBError Errno 13
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", MODE="0666", GROUP="dialout"
-# Do the same for the Audio/Camera if they are causing issues
-SUBSYSTEM=="usb", ATTRS{idVendor}=="38fb", MODE="0666", GROUP="dialout"
-```
-The last line was the one that seemed to fix it.
-
-## Install Dependencies
-Run 
 ```bash
 uv sync
 ```
 
-## Add Run Internal to Sudoers
-On Frisket, had issue where the internal hub of the laptop gets stuck, added a script for this 
-`./script/reset_internal_hub.sh`, had to adjust sudoers to allow my user to be able to run this
-without sudo privileges. See `visudo`
+Finally, create a `.env` file in the project root (not committed) with your
+OpenAI key:
 
-
-# Running 
-## Development Mode
-Can start the two processes separately:
-1. `uv run ./script/start_daemon.sh`
-2. `uv run python main.py`
-
-## Always On Mode
-Runs the daemon, the main script, and uses a watchdog to reset the internal hub if all audio samples are 0
-
-```bash
-uv run python run_reachy_supervisor.py
 ```
-This is hard coded to the parameters of Frisket currently.
+OPENAI_API_KEY=sk-...
+```
 
+## Running
 
-## To Do:
- - Keep track of history and provide between conversations
- - (code) Clean up async handling - it's brittle now, should use a main coroutine "receive events" and have it cancel the others
+1. Start the robot daemon (leave it running in its own terminal):
 
-Other Ideas:
- - Look based on direction of arrival
- - Face tracking + scan (look at you) (run in separate process)
- - Link / embed some of the existing apps (20 questions, hand tracking)
+   ```bash
+   uv run ./script/start_daemon.sh
+   ```
+
+2. Sanity-check the connection (robot connects, antennas wiggle):
+
+   ```bash
+   uv run python script/test_connection.py
+   ```
+
+3. Run the assistant:
+
+   ```bash
+   uv run python main.py
+   ```
+
+> **Porting status:** the connection layer is verified on the Pi 5 with
+> `reachy-mini` 1.16.0, but `main.py` itself has not yet been ported off the
+> year-old SDK/OpenAI APIs. The step-by-step plan lives in
+> `docs/porting_plan.md`.
+
+## How it fits together
+
+- The daemon (`reachy-mini-daemon`) owns the hardware: motors over the serial
+  bus, camera, mic/speaker.
+- The assistant connects as a client and runs its own audio path
+  (PyAudio + OpenWakeWord for the wake word, in `models/`), so it asks the
+  daemon for `media_backend="no_media"` — the documented mode that releases
+  the mic/camera for direct access.
+- The robot's WebRTC media server is intentionally not used; building the
+  required GStreamer Rust plugin on the Pi is only worth it for SDK
+  camera/streaming features (see the
+  [GStreamer installation docs](https://huggingface.co/docs/reachy_mini/v1.16.0/SDK/gstreamer-installation)
+  if that changes).
+
+## Troubleshooting
+
+- **No motors detected / motors silent:** check the robot's power supply and
+  power button first (see Hardware setup). To probe the motor bus directly:
+  `uv run python script/scan_motor_bus.py`.
+- **Docs:** the SDK reference lives at
+  https://huggingface.co/docs/reachy_mini/ (versioned; v1.2.13 is what this
+  project was originally written against, v1.16.0 is current).
+- **Old laptop setup notes** (udev rules for DoA USB permission errors,
+  internal hub resets, sudoers for the reset script) are preserved in
+  `docs/frisket_notes.md` — some may apply to the Pi 5 if similar issues
+  appear.
