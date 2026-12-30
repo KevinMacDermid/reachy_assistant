@@ -56,21 +56,33 @@ sequence above is what it should automate.
   media API (`reachy.media.get_audio_sample()`) — it must move to PyAudio
   (the pattern `script/test_wakeword.py` demonstrates) in step 5
 
-## 5. ◻ Port `main.py` + `src/audio.py`
+## 5. ◻ Port `main.py` + `src/audio.py` — phased, one axis at a time
 
-The big one. Two library surfaces changed:
+Two independent axes (reachy-mini calls vs OpenAI Realtime surface). Port
+and verify each separately so any failure is immediately attributable —
+never change both at once.
 
-- **reachy-mini 1.2.13 → 1.16.0**: connect via daemon (localhost, auto),
-  `media_backend="no_media"` (documented direct-hardware mode), movement
-  via `goto_target`/`set_target_*` (check sync vs `async_*`), wake/sleep is
-  owned by our client (`wake_up()` on start, `goto_sleep()` on exit),
-  `RecordedMoves` API for emotions library
-- **openai Realtime API**: verify `client.realtime.connect`,
-  `conn.session.update`, event names (`conversation.item.input_audio_transcription.*`
-  etc.) and all `openai.types.realtime` imports against the installed SDK
-  version; fix all call sites in one pass (`src/audio.py` is the hot spot)
-- Keep the old async structure for now (targeted edits, not a rewrite);
-  the old TODO about restructuring the coroutine handling can come later
+**Phase A — reachy-mini only (openai code untouched):**
+- All old openai imports still resolve against installed openai 3.76.1,
+  so the old realtime code is left as-is initially
+- Port: `ReachyMini()` construction (`media_backend="no_media"`), wake word
+  loop → PyAudio (pattern from `script/test_wakeword.py`), speaker output,
+  movement/emotion/lights call sites, wake/sleep lifecycle
+- Verify *without* openai: a robot-behavior script that exercises every
+  reachy-mini call site `main.py` uses, driven by fake events
+- Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
+  so any error at this point is on the openai axis
+
+**Phase B — openai surface, only what Phase A's run shows broken:**
+- Verify at runtime: `client.realtime.connect`, `conn.session.update`,
+  event names (`conversation.item.input_audio_transcription.*` etc.)
+  against 3.76.1 — imports passing ≠ runtime passing
+- Verify *without* robot: a realtime smoke script (connect, push a canned
+  wav, print the event stream, no robot calls)
+- Fix all call sites in one pass (`src/audio.py` is the hot spot)
+
+The two axes meet only in `main.py`'s event loop, so the seams stay narrow:
+mic/speaker/robot on one side, the realtime connection on the other.
 
 ## 6. ◻ End-to-end run
 
