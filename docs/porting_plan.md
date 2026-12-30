@@ -73,13 +73,18 @@ never change both at once.
 - Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
   so any error at this point is on the openai axis
 
-**Phase B — openai surface, only what Phase A's run shows broken:**
-- Verify at runtime: `client.realtime.connect`, `conn.session.update`,
-  event names (`conversation.item.input_audio_transcription.*` etc.)
-  against 3.76.1 — imports passing ≠ runtime passing
-- Verify *without* robot: a realtime smoke script (connect, push a canned
-  wav, print the event stream, no robot calls)
-- Fix all call sites in one pass (`src/audio.py` is the hot spot)
+**Phase B — openai surface: runtime-verified, likely a no-op.**
+- ✅ `script/test_realtime.py` (live API, no robot) passed all checkpoints
+  on openai 3.76.1: connect, `session.update` with the *old* param
+  structure (accepted as-is), `input_audio_buffer.append`, forced speech
+  response, forced function call. `conn.close()` is async now — old code
+  already awaits it. Live API emits `response.output_audio.delta` (old
+  code checks both names — OK)
+- ◻ Remaining, verified during Phase A's end-to-end run: transcription
+  events with real speech, and text output mode (BEBOOP) — synthetic
+  noise can't exercise either
+- If the e2e run hits openai errors, fix all call sites in one pass
+  (`src/audio.py` is the hot spot)
 
 The two axes meet only in `main.py`'s event loop, so the seams stay narrow:
 mic/speaker/robot on one side, the realtime connection on the other.

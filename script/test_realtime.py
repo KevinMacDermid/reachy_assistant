@@ -141,7 +141,7 @@ async def run() -> int:
             checkpoints.append(("2. session.update", True, "accepted"))
         except Exception as e:
             checkpoints.append(("2. session.update", False, str(e)))
-            conn.close()
+            await conn.close()
             return finish(checkpoints, seen_events, OLD_EVENT_NAMES)
 
         # 3. synthetic audio: 1.5s of quiet noise, append + commit
@@ -182,7 +182,7 @@ async def run() -> int:
                                 f"no function_call; events so far: {sorted(seen_events)}"))
 
         collector.cancel()
-        conn.close()
+        await conn.close()
 
     return finish(checkpoints, seen_events, OLD_EVENT_NAMES)
 
