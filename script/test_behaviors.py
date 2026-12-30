@@ -13,10 +13,15 @@ Usage: uv run python script/test_behaviors.py
 """
 import asyncio
 import base64
+import os
+import sys
 import time
 
 import numpy as np
 from reachy_mini import ReachyMini
+
+# Make `src` / `tools` importable when run as `python script/test_behaviors.py`
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.audio import listen_for_wakeword, send_audio_openai, send_audio_speaker
 from tools.emotions import EMOTION_MOVES

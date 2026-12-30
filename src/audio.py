@@ -263,15 +263,31 @@ async def send_audio_openai(
     """Continuously poll mic and send to OpenAI."""
     mic_rate = reachy.media.get_input_audio_samplerate()
     # The 1.16 LOCAL media backend delivers small pull-based chunks
-    # (~10 ms). Resample/convert/send in ~64 ms blocks.
+    # (~10 ms) via a *blocking* appsink pull (up to 20 ms). Pulling on the
+    # event loop starves it, so the producer runs in a thread (same pattern
+    # as listen_for_wakeword) and hands chunks to the consumer via a queue.
+    # Resample/convert/send in ~64 ms blocks.
     block_size = 1024
+    loop = asyncio.get_running_loop()
+    chunk_queue: asyncio.Queue[np.ndarray] = asyncio.Queue()
+
+    def mic_reader() -> None:
+        """Blocking producer: drain the GStreamer appsink."""
+        while not stop_event.is_set():
+            chunk = reachy.media.get_audio_sample()
+            if chunk is None:
+                time.sleep(0.01)
+                continue
+            loop.call_soon_threadsafe(chunk_queue.put_nowait, chunk)
+
+    reader_task = asyncio.create_task(asyncio.to_thread(mic_reader))
     pending: list[np.ndarray] = []
     pending_len = 0
     try:
         while not stop_event.is_set():
-            chunk = reachy.media.get_audio_sample()
-            if chunk is None:
-                await asyncio.sleep(0.01)
+            try:
+                chunk = await asyncio.wait_for(chunk_queue.get(), timeout=0.5)
+            except asyncio.TimeoutError:
                 continue
 
             # Take a single channel
@@ -307,6 +323,12 @@ async def send_audio_openai(
         logger.info("Closing input audio connection successful")   # suppresses an error log
     except Exception as e:
         logger.error(f"Error sending audio: {e}")
+    finally:
+        stop_event.set()  # stops the reader thread if we exit early
+        try:
+            await asyncio.wait_for(reader_task, timeout=2)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            reader_task.cancel()
 
 
 async def send_audio_speaker(
