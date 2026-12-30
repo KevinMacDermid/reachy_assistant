@@ -74,6 +74,7 @@ When making changes, assume the goal is to get this running on current versions:
 ## Conventions
 
 - Prefer targeted edits over rewrites; this is a working-ish codebase being ported, not greenfield.
+- **Git authorship:** commits made by the coding agent are authored as `Pi Agent <kevin.macdermid@gmail.com>` (use `git -c user.name="Pi Agent" -c user.email="kevin.macdermid@gmail.com" commit ...`); the repo config holds Kevin's identity for human commits.
 - **Keep the project simple and maintainable.** When a fix would be brittle or hacky, stop and suggest options/compromises instead of implementing a workaround — discuss the trade-off rather than accumulating cleverness.
 - Keep secrets in `.env`; never hardcode API keys.
 - When a dependency bump changes an API, fix all call sites in one pass (`src/audio.py` is the hot spot for both reachy-mini and openai).
