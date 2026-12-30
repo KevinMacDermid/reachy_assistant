@@ -56,7 +56,7 @@ sequence above is what it should automate.
   media API (`reachy.media.get_audio_sample()`) — it must move to PyAudio
   (the pattern `script/test_wakeword.py` demonstrates) in step 5
 
-## 5. ◻ Port `main.py` + `src/audio.py` — phased, one axis at a time
+## 5. ⏳ Port `main.py` + `src/audio.py` — phased, one axis at a time
 
 Two independent axes (reachy-mini calls vs OpenAI Realtime surface). Port
 and verify each separately so any failure is immediately attributable —
@@ -79,9 +79,13 @@ SDK-coupled):**
   accumulate to 1280-sample windows for openwakeword; `ZeroAudioError`
   becomes a consecutive-zero-chunks window check (10 ms chunks make a
   single all-zero chunk unremarkable)
-- Verify robot calls without openai: a robot-behavior script that exercises
-  every reachy-mini call site `main.py` uses, driven by fake events
-- Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
+- ✅ Verified without openai: `script/test_behaviors.py` — all 8 checkpoints
+  pass (connect, sleep, wake word, wake_up, 2 emotion moves, pitch-shifted
+  speaker tone, mic→b64 loop, cleanup) and the process exits cleanly.
+  The test caught a real bug: `get_audio_sample()` blocks (appsink pull)
+  and starved the event loop — fixed with a thread producer + queue
+  consumer in `send_audio_openai`
+- ◻ Then run `main.py` end-to-end (needs `.env`) — robot side already proven,
   so any error at this point is on the openai axis
 
 **Phase B — openai surface: runtime-verified, likely a no-op.**
