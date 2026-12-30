@@ -112,6 +112,10 @@ mic/speaker/robot on one side, the realtime connection on the other.
 - Speaker volume: hardware PCM at 0 dB (`amixer set -M PCM 100%`, in
   `start_daemon.sh`) + software `VOICE_GAIN` (×1.5, in `src/audio.py`) for
   Marvin's voice — two knobs, both reachable
+- ✅ Lights tools verified live (post-cleanup): `get_light_state()` needed
+  one fix for pydantic v2 (positional `BaseModel` args no longer allowed —
+  now keyword); read + write (`on`/`off`) both confirmed against the
+  controller at the hardcoded LAN IP
 
 ## 7. ◻ (Optional) Direction of Arrival
 
