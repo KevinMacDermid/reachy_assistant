@@ -11,7 +11,8 @@ A voice assistant for a **Reachy Mini Lite** robot (Pollen Robotics). The robot 
 
 ## Hardware / Environment
 
-- Host: Raspberry Pi 5 (aarch64, running Raspberry Pi OS)
+- Host: Raspberry Pi 5 (aarch64, running Raspberry Pi OS), hostname `marvin`
+- **This Pi is dedicated to this assistant — it runs nothing else.** Hardcoding to this machine (paths, IPs, card names) is fine and expected. Production mode: systemd service `marvin` runs `run_reachy_supervisor.py` as root on boot (see `script/install_service.sh`)
 - Robot: Reachy Mini Lite, connected via USB through the robot's internal hub: motor-bus serial (QinHeng CH343 `1a86:55d3` → `/dev/ttyACM0`), audio (`38fb:1001`), camera (`38fb:1002`)
 - The Lite has the **full 9-motor set** (body_rotation ID 10, stewart_1-6 IDs 11-16, antennas IDs 17/18) — "Lite" only means no built-in Pi. The SDK's stock `hardware_config.yaml` works as-is.
 - **Power: the robot has its own separate power supply, independent of the USB connection. There is a physical power button.** USB devices (serial/audio/camera) can enumerate and look "alive" even when motor power is off — if no motors respond on the bus, check that the robot is actually powered on before debugging anything else.
@@ -32,7 +33,7 @@ A voice assistant for a **Reachy Mini Lite** robot (Pollen Robotics). The robot 
 - `src/audio.py` — audio plumbing: wake word detection (OpenWakeWord), sending audio to OpenAI and to the speaker, session config for the realtime API, conversation modes (voice/text).
 - `tools/` — robot effect tool handlers exposed to the model via MCP-style function tools: `lights.py` (LED state via flux_led), `emotions.py` (recorded moves from `pollen-robotics/reachy-mini-emotions-library`).
 - `script/` — operational helpers: `install_system_deps.sh` (one-time apt packages), `start_daemon.sh` (daemon bringup + speaker volume; the webrtcsink ERROR in its log is expected Pi 5 noise), `reset_reachy_usb.sh` (USB hub reset — the zero-audio mic failure remedy), `test_connection.py` (motors + antenna wiggle), `test_local_media.py` (LOCAL audio backend), `test_wakeword.py` (mic + wake word), `test_realtime.py` (OpenAI realtime, no robot), `test_behaviors.py` (all main.py robot call sites), `print_audio_sample.sh` (mic level check), `scan_motor_bus.py` (raw motor-bus probe).
-- `run_reachy_supervisor.py` was deleted in the Pi 5 cleanup — always-on mode doesn't exist yet; write a fresh Pi 5 supervisor before running unattended (see plan step 9).
+- `run_reachy_supervisor.py` — always-on mode (fresh Pi 5 version): runs the daemon + `main.py`; when `main.py` exits 42 (zero audio), it resets the robot's USB hub and restarts everything. Production mode is the systemd unit `script/marvin.service` (root, on boot, `Restart=on-failure`). `systemctl stop marvin` shuts down gracefully (robot goes to sleep).
 - `models/` — local OpenWakeWord `.onnx` models.
 
 ## Running
@@ -45,7 +46,7 @@ uv run python script/test_connection.py    # sanity check: connect + antenna wig
 uv run python main.py                      # assistant (⚠ NOT yet ported to the new SDK)
 ```
 
-`main.py` exits with `ZERO_AUDIO_EXIT_CODE` when the mic stops producing samples. The old laptop-era supervisor was deleted in the Pi 5 cleanup — write a fresh one (start daemon + main.py, catch `ZERO_AUDIO_EXIT_CODE`, run `reset_reachy_usb.sh`, restart) before running Marvin unattended. The old implementation remains in git history.
+`main.py` exits with `ZERO_AUDIO_EXIT_CODE` (42) when the mic stops producing samples — that's the signal `run_reachy_supervisor.py` uses to trigger a USB reset + restart. The failure is **recurring** on this Pi (twice in one day): mic streams digital silence while motors keep working; remedy is `script/reset_reachy_usb.sh` (root).
 
 ## Current Work: Porting to new library versions
 

@@ -149,9 +149,13 @@ them; any swap must keep the assistant's audio path (SDK LOCAL media,
 float32 16 kHz stereo chunks via `reachy.media.get_audio_sample()`) as
 the input contract.
 
-## 9. ◻ Pi 5 supervisor
+## 9. ⏳ Pi 5 supervisor
 
-The laptop-era `run_reachy_supervisor.py` was deleted in the Pi 5 cleanup
-(preserved in git history). If Marvin runs unattended, write a fresh one:
-start the daemon + `main.py`, catch `ZERO_AUDIO_EXIT_CODE` (42), run
-`script/reset_reachy_usb.sh`, restart the daemon, loop.
+- ✅ Built: `run_reachy_supervisor.py` (daemon + main.py, exit-42 → USB
+  reset → restart; SIGTERM forwarded as SIGINT for graceful sleep) +
+  `script/marvin.service` (root, on boot, `Restart=on-failure`) +
+  `script/install_service.sh`
+- ◻ Verify live: install the service, watch a full boot cycle, and
+  ideally catch one real exit-42 recovery
+- Context: the zero-audio failure recurred (twice in one day), which
+  promoted this from optional to required

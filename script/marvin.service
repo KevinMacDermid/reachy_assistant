@@ -1,0 +1,21 @@
+[Unit]
+Description=Marvin — Reachy Mini voice assistant (daemon + supervisor)
+# Network needed for OpenAI (and the one-time HF dataset fetch on first boot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Root: the zero-audio recovery path must run script/reset_reachy_usb.sh
+# (USB unbind/rebind needs it)
+User=root
+WorkingDirectory=/home/kevin/reachy_assistant
+ExecStart=/home/kevin/reachy_assistant/.venv/bin/python /home/kevin/reachy_assistant/run_reachy_supervisor.py
+# The supervisor forwards SIGTERM to main.py as SIGINT for a graceful
+# sleep; only kill leftovers if they ignore it
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
