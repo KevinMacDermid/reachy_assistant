@@ -13,9 +13,15 @@ sudoers rule in /etc/sudoers.d/marvin), restarts the daemon, and
 restarts the assistant. Any other exit stops the supervisor; systemd's
 Restart=on-failure brings the whole stack back after 10s.
 
+At startup (and after each USB reset) the supervisor waits for the robot's
+USB audio card to enumerate — it comes up late at boot — and re-installs
+the ~/.asoundrc audio pin if it has gone missing (without that pin the
+SDK's pipeline falls back to session audio, which is deaf under systemd).
+
 Note: deliberately does NOT import main.py — that would load the wake
 word model and emotion dataset into the supervisor process too.
 """
+import shutil
 import signal
 import socket
 import subprocess
@@ -29,9 +35,12 @@ DAEMON_BIN = VENV_BIN / "reachy-mini-daemon"
 PYTHON_BIN = VENV_BIN / "python"
 MAIN_PY = PROJECT / "main.py"
 RESET_SCRIPT = PROJECT / "script" / "reset_reachy_usb.sh"
+ASOUNDRC_SRC = PROJECT / "script" / "asoundrc"
+ASOUNDRC_DST = Path.home() / ".asoundrc"
 
 DAEMON_PORT = 8000
 DAEMON_READY_TIMEOUT = 60
+AUDIO_CARD_TIMEOUT = 90  # s — the USB audio card enumerates late at boot
 
 ZERO_AUDIO_EXIT_CODE = 42  # keep in sync with main.py
 
@@ -58,6 +67,53 @@ def set_speaker_volume() -> None:
         log("WARNING: Reachy Mini Audio card not found; speaker volume not set")
     except Exception as e:
         log(f"WARNING: speaker volume setup failed: {e}")
+
+
+def audio_card_present() -> bool:
+    try:
+        out = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return False
+    return "Reachy Mini Audio" in out
+
+
+def wait_for_audio_card(timeout: float = AUDIO_CARD_TIMEOUT) -> bool:
+    """At boot the robot's USB audio card enumerates late (after the serial
+    port and camera). Starting the assistant before it exists produces a
+    deaf pipeline that never errors — wait for it instead."""
+    if audio_card_present():
+        return True
+    log("waiting for Reachy Mini Audio card to enumerate...")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and not shutting_down:
+        if audio_card_present():
+            log("audio card present")
+            return True
+        time.sleep(2)
+    return False
+
+
+def ensure_audio_ready() -> bool:
+    """Make sure the assistant can actually hear before it starts:
+    card enumerated, .asoundrc pin in place, volume set.
+
+    The SDK pins its GStreamer pipeline to ALSA only when ~/.asoundrc
+    defines reachymini_audio_src/sink — without it the pipeline falls back
+    to session audio (PipeWire/Pulse), which is deaf under systemd. The
+    file went missing once between a working run and a reboot (cause
+    unknown), so it is verified and restored here rather than trusted."""
+    if not wait_for_audio_card():
+        log("FATAL: audio card never appeared")
+        return False
+    try:
+        dst_text = ASOUNDRC_DST.read_text()
+    except OSError:
+        dst_text = ""
+    if "reachymini_audio_src" not in dst_text or "reachymini_audio_sink" not in dst_text:
+        shutil.copyfile(ASOUNDRC_SRC, ASOUNDRC_DST)
+        log("restored ~/.asoundrc (was missing or invalid)")
+    set_speaker_volume()
+    return True
 
 
 def wait_daemon_ready(timeout: float = DAEMON_READY_TIMEOUT) -> bool:
@@ -116,7 +172,9 @@ def handle_sigterm(signum, frame) -> None:
 def main() -> int:
     global daemon_proc
     signal.signal(signal.SIGTERM, handle_sigterm)
-    set_speaker_volume()
+    if not ensure_audio_ready():
+        log("FATAL: audio not ready — stopping (systemd Restart=on-failure applies)")
+        return 1
 
     daemon_proc = start_daemon()
     if daemon_proc is None:
@@ -135,6 +193,9 @@ def main() -> int:
             reset = subprocess.run(["sudo", str(RESET_SCRIPT)], timeout=60)
             if reset.returncode != 0:
                 log("FATAL: USB reset failed (sudoers rule missing?) — stopping")
+                return 1
+            if not ensure_audio_ready():
+                log("FATAL: audio not ready after reset — stopping")
                 return 1
             daemon_proc = start_daemon()
             if daemon_proc is None:

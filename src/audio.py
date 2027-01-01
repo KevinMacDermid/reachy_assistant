@@ -233,12 +233,22 @@ def listen_for_wakeword(reachy: ReachyMini) -> float:
     # supervisor resets on).
     silent_windows = 0
     max_silent_windows = 50  # 50 * 80 ms = 4 s
+    # Guard the other failure mode: a pipeline that delivers NO samples at
+    # all (device absent or errored — e.g. the openal fallback when the
+    # .asoundrc pin is missing) spins silently instead of producing zeros.
+    # Same remedy: exit so the supervisor can recover.
+    no_data_timeout = 10.0  # seconds without a single sample
+    last_sample_time = time.time()
 
     while True:
         chunk = reachy.media.get_audio_sample()
         if chunk is None:
+            if time.time() - last_sample_time > no_data_timeout:
+                logger.error("No audio samples delivered for 10 s — pipeline is not flowing!")
+                raise ZeroAudioError("No audio samples delivered (pipeline not flowing)")
             time.sleep(0.01)
             continue
+        last_sample_time = time.time()
 
         #doa = reachy.media.get_DoA()[0]
 
