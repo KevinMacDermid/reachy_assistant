@@ -60,20 +60,39 @@ def log(msg: str) -> None:
     print(f"[supervisor] {msg}", flush=True)
 
 
-def set_speaker_volume() -> None:
-    """The Reachy card's PCM control; the card number shifts between boots."""
+def set_speaker_volume() -> bool:
+    """Max the Reachy card's PCM playback controls, and verify it stuck.
+
+    The card exposes TWO PCM playback controls (stereo 'PCM,0' and mono
+    'PCM,1'); udev's alsactl restore at boot and the daemon's own init
+    leave them at whatever the last shutdown stored (often ~-20 dB), so
+    both are maxed here. The card number shifts between boots, so find
+    it by name.
+    """
     try:
         out = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=10).stdout
         for line in out.splitlines():
             if "Reachy Mini Audio" in line:
                 card = line.split("card ")[1].split(":")[0]
-                subprocess.run(
-                    ["amixer", "-c", card, "set", "-M", "PCM", "100%", "unmute"],
-                    capture_output=True, timeout=10)
-                return
+                for idx in ("0", "1"):
+                    subprocess.run(
+                        ["amixer", "-c", card, "set", "-M", f"PCM,{idx}", "100%", "unmute"],
+                        capture_output=True, timeout=10)
+                # Verify: at boot, a race with udev's alsactl restore (or the
+                # mixer controls not being exposed yet) can silently undo
+                # the set — surfacing that here beats a mysteriously quiet
+                # robot.
+                got = subprocess.run(
+                    ["amixer", "-c", card, "get", "PCM,0"],
+                    capture_output=True, text=True, timeout=10).stdout
+                if "[100%]" not in got:
+                    log(f"WARNING: speaker PCM not at 100% after set:\n{got}")
+                    return False
+                return True
         log("WARNING: Reachy Mini Audio card not found; speaker volume not set")
     except Exception as e:
         log(f"WARNING: speaker volume setup failed: {e}")
+    return False
 
 
 def audio_card_present() -> bool:
@@ -116,9 +135,9 @@ def ensure_audio_ready() -> bool:
         dst_text = ASOUNDRC_DST.read_text()
     except OSError:
         dst_text = ""
-    if "reachymini_audio_src" not in dst_text or "reachymini_audio_sink" not in dst_text:
+    if dst_text != ASOUNDRC_SRC.read_text():
         shutil.copyfile(ASOUNDRC_SRC, ASOUNDRC_DST)
-        log("restored ~/.asoundrc (was missing or invalid)")
+        log("installed/updated ~/.asoundrc")
     set_speaker_volume()
     return True
 
@@ -142,6 +161,10 @@ def start_daemon() -> subprocess.Popen | None:
     if not wait_daemon_ready():
         proc.terminate()
         return None
+    # After the daemon is up: udev's alsactl restore at boot and the
+    # daemon's own audio init can leave the speaker volume low — set it
+    # last so it sticks.
+    set_speaker_volume()
     log("daemon ready")
     return proc
 
