@@ -1,10 +1,10 @@
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 import subprocess
 from pydantic import BaseModel, Field
 
-LIGHTS_MCP = FastMCP("Lights Server")
+LIGHTS_MCP = MCPServer("Lights Server")
 DEFAULT_IP = "192.168.1.201"
 
 class LightState(BaseModel):
@@ -40,7 +40,7 @@ def get_light_state() -> LightState:
     color = (0, 0, 0)
     if "[Color:" in result:
         color = tuple([int(x) for x in result.split("[Color: (")[1].split(")")[0].split(",")])
-    return LightState(on_or_off, cct, brightness, color)
+    return LightState(on_or_off=on_or_off, cct=cct, brightness=brightness, color=color)
 
 
 @LIGHTS_MCP.tool()

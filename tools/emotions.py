@@ -1,11 +1,11 @@
 from enum import Enum
 from typing import Annotated, Literal
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 from reachy_mini.motion.recorded_move import RecordedMoves
 
-EMOTIONS_MCP = FastMCP("Emotions")
+EMOTIONS_MCP = MCPServer("Emotions")
 EMOTION_MOVES = RecordedMoves("pollen-robotics/reachy-mini-emotions-library")
 #DANCE_MOVES = RecordedMoves("pollen-robotics/reachy-mini-dances-library")
 

@@ -1,1 +1,6 @@
 .idea
+.env
+.venv/
+reachy_mini_env/
+__pycache__/
+*.pyc

@@ -227,7 +227,7 @@ def main():
     conv_mode = ConversationMode.BEBOOP
     skip_wakeword = False
     # Tried starting the daemon here, but it wouldn't work, start it separately
-    with ReachyMini(automatic_body_yaw=True) as reachy:
+    with ReachyMini(media_backend="local", automatic_body_yaw=True) as reachy:
         reachy.goto_sleep()
         while True:
             reachy.media.start_recording()
@@ -252,7 +252,7 @@ def main():
                 logger.error("Exiting due to zero audio samples.")
                 sys.exit(ZERO_AUDIO_EXIT_CODE)
             finally:
-                reachy.stop_recording()
+                reachy.media.stop_recording()
                 reachy.media.stop_playing()
 
 
