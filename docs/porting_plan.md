@@ -158,9 +158,12 @@ the input contract.
   `.asoundrc` ALSA pin — without a PipeWire session, the SDK's default
   pulse/auto audio path fails headless)
 - ✅ Verified live: service installed and running as kevin; mic held via
-  the asoundrc ALSA pin (journal: "Using .asoundrc audio"), wake word
-  listening
-- ◻ Remaining: survive an actual reboot cycle, and ideally catch one real
-  exit-42 recovery in `journalctl -u marvin`
+  the asoundrc ALSA pin (journal: "Using .asoundrc audio"); **one real
+  exit-42 recovery caught** (12:33: wedged mic detected → USB reset →
+  card re-enumeration wait → healthy restart, stable since). Also hardened
+  after the first boot test failed (missing asoundrc + deaf pipeline with
+  no error): no-data watchdog in `listen_for_wakeword`, and the supervisor
+  waits for the USB card + restores the asoundrc pin at every start
+- ◻ Remaining: one clean reboot cycle with the hardened code
 - Context: the zero-audio failure recurred (twice in one day), which
   promoted this from optional to required
