@@ -25,6 +25,7 @@ SDK's pipeline falls back to session audio, which is deaf under systemd).
 Note: deliberately does NOT import main.py — that would load the wake
 word model and emotion dataset into the supervisor process too.
 """
+import re
 import shutil
 import signal
 import socket
@@ -50,6 +51,7 @@ ZERO_AUDIO_EXIT_CODE = 42  # stuck mic (all-zero samples) → USB reset + restar
 NO_AUDIO_DATA_EXIT_CODE = 43  # no samples at all → die, reset won't help
 MAX_CONSECUTIVE_RESETS = 3  # give up if the stuck mic survives this many resets
 HEALTHY_RUN_SECONDS = 600.0  # a run this long clears the reset counter
+SPEAKER_PCM_LEVEL = "85%"  # mapped (dB-linear) level; keep in sync with start_daemon.sh
 
 daemon_proc: subprocess.Popen | None = None
 assistant_proc: subprocess.Popen | None = None
@@ -61,32 +63,39 @@ def log(msg: str) -> None:
 
 
 def set_speaker_volume() -> bool:
-    """Max the Reachy card's PCM playback controls, and verify it stuck.
+    """Set the Reachy card's PCM playback controls, and verify it stuck.
 
     The card exposes TWO PCM playback controls (stereo 'PCM,0' and mono
     'PCM,1'); udev's alsactl restore at boot and the daemon's own init
     leave them at whatever the last shutdown stored (often ~-20 dB), so
-    both are maxed here. The card number shifts between boots, so find
-    it by name.
+    both are set here. The card number shifts between boots, so find it
+    by name.
     """
     try:
         out = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=10).stdout
         for line in out.splitlines():
             if "Reachy Mini Audio" in line:
                 card = line.split("card ")[1].split(":")[0]
+                set_raw: str | None = None
                 for idx in ("0", "1"):
-                    subprocess.run(
-                        ["amixer", "-c", card, "set", "-M", f"PCM,{idx}", "100%", "unmute"],
-                        capture_output=True, timeout=10)
+                    r = subprocess.run(
+                        ["amixer", "-c", card, "set", "-M", f"PCM,{idx}",
+                         SPEAKER_PCM_LEVEL, "unmute"],
+                        capture_output=True, text=True, timeout=10)
+                    # amixer's set output reports the raw value it wrote —
+                    # the mapped % and displayed raw % differ on this card.
+                    m = re.search(r"Playback (\d+) \[", r.stdout)
+                    if m:
+                        set_raw = m.group(1)
                 # Verify: at boot, a race with udev's alsactl restore (or the
                 # mixer controls not being exposed yet) can silently undo
-                # the set — surfacing that here beats a mysteriously quiet
-                # robot.
+                # the set — surfacing that here beats a mysteriously quiet robot.
                 got = subprocess.run(
                     ["amixer", "-c", card, "get", "PCM,0"],
                     capture_output=True, text=True, timeout=10).stdout
-                if "[100%]" not in got:
-                    log(f"WARNING: speaker PCM not at 100% after set:\n{got}")
+                m = re.search(r"Playback (\d+) \[", got)
+                if set_raw is None or m is None or m.group(1) != set_raw:
+                    log(f"WARNING: speaker PCM not at {SPEAKER_PCM_LEVEL} after set:\n{got}")
                     return False
                 return True
         log("WARNING: Reachy Mini Audio card not found; speaker volume not set")

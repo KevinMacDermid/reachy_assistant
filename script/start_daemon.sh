@@ -9,13 +9,15 @@
 # clients would care.)
 
 # Robot speaker volume — everything (wake/sleep chimes, emotion sounds,
-# conversation voice) plays through the Reachy Mini Audio card's PCM control.
+# conversation voice) plays through the Reachy Mini Audio card's PCM
+# playback controls (stereo 'PCM,0' + mono 'PCM,1' — both are set).
 # Card number can shift between boots, so find it by name. -M = mapped
-# (dB-linear) percentage — this matches the old laptop's volume command.
-SPEAKER_PCM_LEVEL=100  # mapped %; 100% = 0 dB = hardware max (Marvin's voice gets extra software gain via VOICE_GAIN in src/audio.py)
+# (dB-linear) percentage.
+SPEAKER_PCM_LEVEL=85  # keep in sync with run_reachy_supervisor.py; voice gets extra software gain via VOICE_GAIN in src/audio.py
 CARD=$(aplay -l 2>/dev/null | grep -m1 "Reachy Mini Audio" | sed -E 's/card ([0-9]+).*/\1/')
 if [ -n "$CARD" ]; then
-    amixer -c "$CARD" set -M PCM "$SPEAKER_PCM_LEVEL" unmute >/dev/null
+    amixer -c "$CARD" set -M PCM,0 "$SPEAKER_PCM_LEVEL%" unmute >/dev/null
+    amixer -c "$CARD" set -M PCM,1 "$SPEAKER_PCM_LEVEL%" unmute >/dev/null
 fi
 
 uv run reachy-mini-daemon

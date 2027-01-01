@@ -58,7 +58,9 @@ intelligence runs on the host (the Pi 5).
    This installs the unit, a scoped sudoers rule (so the service can reset
    the robot's USB hub without a password — see Troubleshooting), and an
    `.asoundrc` that pins the robot's audio to ALSA (needed because there is
-   no desktop audio session under systemd).
+   no desktop audio session under systemd). The service also re-checks and
+   reinstalls the `.asoundrc` at every startup, so it can't silently go
+   missing.
 
 ## Running
 
