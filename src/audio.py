@@ -87,6 +87,29 @@ TOOLS.append(
 
 TOOLS.append(
     RealtimeFunctionToolParam(
+        name="disable_for",
+        description=(
+            "Completely disable the assistant for a duration: it goes to sleep and ignores its "
+            "wake word (no response of any kind) until the time has passed. Use when the user "
+            "asks to be left alone, ignored, or disabled for a specific amount of time."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "duration_minutes": {
+                    "type": "number",
+                    "description": "How long to stay disabled, in minutes (e.g. 90 for an hour and a half). Clamped to 1-720.",
+                },
+            },
+            "required": ["duration_minutes"],
+            "additionalProperties": False,
+        },
+        type="function"
+    )
+)
+
+TOOLS.append(
+    RealtimeFunctionToolParam(
         name="change_conversation_mode",
         description="Switch between a robot mode (also called Beboop mode) and a voice mode.",
         parameters = {
@@ -116,6 +139,8 @@ def get_openai_session_config(mode: ConversationMode) -> RealtimeSessionCreateRe
         instead of a response every time.
 
         If you're dismissed, or asked to go to sleep, call the "end_conversation" tool.
+        If asked to disable yourself / be left alone for a specific amount of time, call the
+        "disable_for" tool with the duration.
 
         If there's a request about the conversation (other than ending it), then you should trigger change conversation
         mode to voice.
@@ -154,6 +179,8 @@ def get_openai_session_config(mode: ConversationMode) -> RealtimeSessionCreateRe
         You speak english unless specifically asked to do otherwise.
 
         If you're dismissed, or asked to go to sleep, call the "end_conversation" tool.
+        If asked to disable yourself / be left alone for a specific amount of time, call the
+        "disable_for" tool with the duration.
         If you are asked something about changing conversation modes, it's probably to switch to BEBOOP mode,
         unless you are clearly instructed otherwise.
         """

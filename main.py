@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 import numpy as np
 from dotenv import load_dotenv
@@ -44,7 +45,8 @@ def _log_task_result(task: asyncio.Task[None]) -> None:
 async def run_conversation(
         reachy: ReachyMini,
         client: AsyncOpenAI,
-        mode: ConversationMode) -> ConversationMode | None:
+        mode: ConversationMode,
+        disable_request: dict | None = None) -> ConversationMode | None:
     """
     Main conversation coroutine, receives voice in real time and generates
     either robot responses or voice output.
@@ -53,11 +55,16 @@ async def run_conversation(
         reachy: The robot instance
         client: Asynchronous OpenAI client for realtime conversations
         mode: The conversation mode to use
+        disable_request: Optional out-param; if the model calls disable_for,
+            "disable_until" (a time.time() timestamp) is set here for main()
+            to act on
 
     Returns:
         mode_to_set: If provided, then conversation should be restarted in
             the associated mode.
     """
+    if disable_request is None:
+        disable_request = {}
     # Can move queue to send_audio_speaker once asyncio pattern cleaned up
     speaker_queue: "asyncio.Queue[NDArray[np.int16]]" = asyncio.Queue()
     stop_event = asyncio.Event()
@@ -135,6 +142,20 @@ async def run_conversation(
                             tool_name = output.name
                             if tool_name == "end_conversation":
                                 logger.info("Tool call: end_conversation → stopping conversation loop.")
+                                await conn.close()
+                                return None
+                            elif tool_name == "disable_for":
+                                logger.info(f"Tool call: disable_for → {output.arguments}")
+                                try:
+                                    minutes = float(json.loads(output.arguments or "{}").get("duration_minutes", 0))
+                                except (TypeError, ValueError):
+                                    minutes = 0.0
+                                minutes = min(max(minutes, 1.0), 720.0)
+                                disable_request["disable_until"] = time.time() + minutes * 60
+                                logger.info(
+                                    f"Disabling for {minutes:.0f} min, until "
+                                    f"{time.strftime('%H:%M:%S', time.localtime(disable_request['disable_until']))}"
+                                )
                                 await conn.close()
                                 return None
                             elif tool_name == "change_conversation_mode":
@@ -232,6 +253,7 @@ def main():
         while True:
             reachy.media.start_recording()
             reachy.media.start_playing()
+            disable_request: dict = {}
             try:
                 if not skip_wakeword:
                     _ = listen_for_wakeword(reachy)
@@ -239,11 +261,10 @@ def main():
                 else:
                     skip_wakeword = False
 
-                new_mode = asyncio.run(run_conversation(reachy, client, conv_mode))
+                new_mode = asyncio.run(run_conversation(reachy, client, conv_mode, disable_request))
                 if isinstance(new_mode, ConversationMode):
                     conv_mode = new_mode
                     skip_wakeword = True
-
 
             except KeyboardInterrupt:
                 logger.info("Keyboard interrupt received, shutting down")
@@ -254,6 +275,16 @@ def main():
             finally:
                 reachy.media.stop_recording()
                 reachy.media.stop_playing()
+
+            # Honor a disable_for request: stay fully unresponsive (media is
+            # stopped above, robot is asleep) until the requested time passes
+            disable_until = disable_request.get("disable_until")
+            if disable_until is not None:
+                wait = disable_until - time.time()
+                if wait > 0:
+                    logger.info(f"Disabled for {wait / 60:.1f} more minutes — ignoring wake word")
+                    time.sleep(wait)
+                logger.info("Disabled period over — listening for wake word again")
 
 
 if __name__ == '__main__':
