@@ -17,6 +17,8 @@ from src.audio import (
     listen_for_wakeword,
     ZeroAudioError,
     ZERO_AUDIO_EXIT_CODE,
+    NoAudioDataError,
+    NO_AUDIO_DATA_EXIT_CODE,
     send_audio_openai,
     send_audio_speaker,
     get_openai_session_config,
@@ -272,6 +274,9 @@ def main():
             except ZeroAudioError:
                 logger.error("Exiting due to zero audio samples.")
                 sys.exit(ZERO_AUDIO_EXIT_CODE)
+            except NoAudioDataError:
+                logger.error("Exiting due to no audio data (sound card not delivering).")
+                sys.exit(NO_AUDIO_DATA_EXIT_CODE)
             finally:
                 reachy.media.stop_recording()
                 reachy.media.stop_playing()

@@ -46,7 +46,7 @@ uv run python script/test_connection.py    # sanity check: connect + antenna wig
 uv run python main.py                      # assistant (⚠ NOT yet ported to the new SDK)
 ```
 
-`main.py` exits with `ZERO_AUDIO_EXIT_CODE` (42) when the mic stops producing usable audio — either digital silence (all-zero samples, the classic wedged-device signature) or **no samples at all** (deaf pipeline, e.g. audio falling back to the openal path when the `.asoundrc` pin is missing). Both raise `ZeroAudioError` and trigger the supervisor's USB reset + restart. The zero-audio failure is **recurring** on this Pi (twice in one day): mic streams digital silence while motors keep working; remedy is `sudo ./script/reset_reachy_usb.sh` (the supervisor does this automatically via its sudoers rule).
+**Failure policy** — `main.py` exits with code 42 (`ZeroAudioError`: all-zero samples = "stuck mic", the recurring wedged-device failure: mic silent, motors fine) → supervisor USB-resets and restarts, max 3 consecutive attempts (a healthy 10-minute run re-arms the count), then dies. Exit 43 (`NoAudioDataError`: sound card delivering *nothing at all*) is a sound-card problem a reset can't fix → the supervisor **dies by design** (clean exit, systemd does not restart it) for manual investigation. Any other exit → systemd `Restart=on-failure` retry. Manual stuck-mic remedy: `sudo ./script/reset_reachy_usb.sh`.
 
 ## Current Work: Porting to new library versions
 

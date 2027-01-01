@@ -39,10 +39,20 @@ OPENAI_TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe-2025-12-15"
 OPENAI_VOICE = "marin"
 VOICE_GAIN = 1.5  # software gain for Marvin's voice; hardware PCM sits at 0 dB, so this is the loudness knob
 
-# Exit code for supervisor to detect zero-audio failures.
-ZERO_AUDIO_EXIT_CODE = 42
+# Exit codes the supervisor keys recovery policy on.
+ZERO_AUDIO_EXIT_CODE = 42  # stuck mic (all-zero samples) → USB reset + restart
+NO_AUDIO_DATA_EXIT_CODE = 43  # sound card delivers nothing → die (reset won't help)
+
+
 class ZeroAudioError(RuntimeError):
-    pass
+    """Mic streams digital silence (all-zero samples) — the "stuck mic"
+    USB failure the supervisor recovers from with a hub reset."""
+
+
+class NoAudioDataError(RuntimeError):
+    """Mic delivers no samples at all (sound card absent/errored, or the
+    pipeline never came up). A USB reset does not help — the supervisor
+    deliberately lets the service die for manual investigation."""
 
 
 class ConversationMode(Enum):
@@ -245,7 +255,7 @@ def listen_for_wakeword(reachy: ReachyMini) -> float:
         if chunk is None:
             if time.time() - last_sample_time > no_data_timeout:
                 logger.error("No audio samples delivered for 10 s — pipeline is not flowing!")
-                raise ZeroAudioError("No audio samples delivered (pipeline not flowing)")
+                raise NoAudioDataError("No audio samples delivered (pipeline not flowing)")
             time.sleep(0.01)
             continue
         last_sample_time = time.time()

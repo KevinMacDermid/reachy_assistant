@@ -5,13 +5,17 @@ Production mode: the systemd service (script/marvin.service, installed by
 script/install_service.sh) runs this as kevin on boot. Also fine to run in
 a foreground terminal for debugging (Ctrl+C stops everything cleanly).
 
-Recovery: main.py exits with code 42 (ZERO_AUDIO_EXIT_CODE) when the mic
-streams digital silence — the recurring USB-wedging failure on this Pi.
-The supervisor then stops the daemon, resets the robot's USB hub
-(script/reset_reachy_usb.sh via sudo — passwordless through the scoped
-sudoers rule in /etc/sudoers.d/marvin), restarts the daemon, and
-restarts the assistant. Any other exit stops the supervisor; systemd's
-Restart=on-failure brings the whole stack back after 10s.
+Recovery: main.py exits with code 42 (ZERO_AUDIO_EXIT_CODE) on the "stuck
+mic" signature — the mic streams digital silence while everything else
+works. That is the ONLY self-recovery: stop the daemon, reset the robot's
+USB hub (script/reset_reachy_usb.sh via sudo — passwordless through the
+scoped sudoers rule in /etc/sudoers.d/marvin), restart everything. Capped
+at MAX_CONSECUTIVE_RESETS in a row; a healthy 10-minute run clears the
+count. Everything else dies by design (clean exit 0, so systemd does not
+restart): exit 43 (no audio data at all — sound card issue a reset can't
+fix), or the audio card never appearing. Unexpected crashes (any other
+exit code) are returned to systemd, whose Restart=on-failure retries the
+whole stack after 10s.
 
 At startup (and after each USB reset) the supervisor waits for the robot's
 USB audio card to enumerate — it comes up late at boot — and re-installs
@@ -42,7 +46,10 @@ DAEMON_PORT = 8000
 DAEMON_READY_TIMEOUT = 60
 AUDIO_CARD_TIMEOUT = 90  # s — the USB audio card enumerates late at boot
 
-ZERO_AUDIO_EXIT_CODE = 42  # keep in sync with main.py
+ZERO_AUDIO_EXIT_CODE = 42  # stuck mic (all-zero samples) → USB reset + restart
+NO_AUDIO_DATA_EXIT_CODE = 43  # no samples at all → die, reset won't help
+MAX_CONSECUTIVE_RESETS = 3  # give up if the stuck mic survives this many resets
+HEALTHY_RUN_SECONDS = 600.0  # a run this long clears the reset counter
 
 daemon_proc: subprocess.Popen | None = None
 assistant_proc: subprocess.Popen | None = None
@@ -173,35 +180,50 @@ def main() -> int:
     global daemon_proc
     signal.signal(signal.SIGTERM, handle_sigterm)
     if not ensure_audio_ready():
-        log("FATAL: audio not ready — stopping (systemd Restart=on-failure applies)")
-        return 1
+        log("FATAL: audio not ready (sound card missing) — dying for manual "
+            "investigation (no auto-restart, by design)")
+        return 0
 
     daemon_proc = start_daemon()
     if daemon_proc is None:
         log("FATAL: daemon did not become ready")
         return 1
 
+    consecutive_resets = 0
     while not shutting_down:
         log("starting main.py")
+        run_started = time.monotonic()
         rc = run_assistant()
         if shutting_down:
             break
         if rc == ZERO_AUDIO_EXIT_CODE:
-            log("main.py exited 42 (zero audio) — USB reset + restart")
+            if time.monotonic() - run_started >= HEALTHY_RUN_SECONDS:
+                consecutive_resets = 0  # long healthy run — re-arm the count
+            consecutive_resets += 1
+            if consecutive_resets > MAX_CONSECUTIVE_RESETS:
+                log(f"stuck mic persists after {MAX_CONSECUTIVE_RESETS} USB resets "
+                    "— dying for manual investigation (no auto-restart, by design)")
+                return 0
+            log(f"main.py exited 42 (zero audio) — USB reset + restart "
+                f"({consecutive_resets}/{MAX_CONSECUTIVE_RESETS})")
             stop_daemon()
             # sudo: NOPASSWD for exactly this script via /etc/sudoers.d/marvin
             reset = subprocess.run(["sudo", str(RESET_SCRIPT)], timeout=60)
             if reset.returncode != 0:
-                log("FATAL: USB reset failed (sudoers rule missing?) — stopping")
-                return 1
+                log("FATAL: USB reset failed (sudoers rule missing?) — dying")
+                return 0
             if not ensure_audio_ready():
-                log("FATAL: audio not ready after reset — stopping")
-                return 1
+                log("FATAL: audio not ready after reset — dying for manual investigation")
+                return 0
             daemon_proc = start_daemon()
             if daemon_proc is None:
                 log("FATAL: daemon did not come back after reset")
                 return 1
             continue
+        if rc == NO_AUDIO_DATA_EXIT_CODE:
+            log("main.py exited 43 (no audio data — sound card issue, a USB "
+                "reset won't help) — dying for manual investigation")
+            return 0
         log(f"main.py exited with {rc} — stopping supervisor "
             "(systemd Restart=on-failure applies)")
         return rc
