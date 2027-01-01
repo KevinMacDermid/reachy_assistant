@@ -1,0 +1,19 @@
+# Marvin (Reachy Mini Lite) — stable ALSA routing for the robot's USB audio.
+#
+# When this file is present (~/.asoundrc), the reachy-mini SDK's GStreamer
+# pipeline pins to these named PCMs (alsasrc/alsasink) instead of probing
+# PipeWire/Pulse — which is what makes audio work under systemd/root,
+# where there is no desktop session for PipeWire.
+#
+# The card is addressed by NAME ("Audio"), not number — the number shifts
+# between boots but the name follows the USB device.
+
+pcm.reachymini_audio_src {
+    type plug
+    slave.pcm "hw:CARD=Audio,DEV=0"
+}
+
+pcm.reachymini_audio_sink {
+    type plug
+    slave.pcm "hw:CARD=Audio,DEV=0"
+}

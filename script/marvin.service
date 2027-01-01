@@ -6,9 +6,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Root: the zero-audio recovery path must run script/reset_reachy_usb.sh
-# (USB unbind/rebind needs it)
-User=root
+# Runs as kevin — no root process. Audio works headless because the
+# supervisor/SDK pin to ALSA via ~/.asoundrc (no PipeWire session needed),
+# and the one privileged operation (USB reset) goes through a scoped
+# sudoers rule (script/sudoers-marvin, installed by install_service.sh)
+User=kevin
+Group=kevin
+Environment=HOME=/home/kevin
 WorkingDirectory=/home/kevin/reachy_assistant
 ExecStart=/home/kevin/reachy_assistant/.venv/bin/python /home/kevin/reachy_assistant/run_reachy_supervisor.py
 # The supervisor forwards SIGTERM to main.py as SIGINT for a graceful

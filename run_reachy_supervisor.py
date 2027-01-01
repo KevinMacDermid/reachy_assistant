@@ -130,9 +130,10 @@ def main() -> int:
         if rc == ZERO_AUDIO_EXIT_CODE:
             log("main.py exited 42 (zero audio) — USB reset + restart")
             stop_daemon()
-            reset = subprocess.run([str(RESET_SCRIPT)], timeout=60)
+            # sudo: NOPASSWD for exactly this script via /etc/sudoers.d/marvin
+            reset = subprocess.run(["sudo", str(RESET_SCRIPT)], timeout=60)
             if reset.returncode != 0:
-                log("FATAL: USB reset failed — stopping (needs root)")
+                log("FATAL: USB reset failed (sudoers rule missing?) — stopping")
                 return 1
             daemon_proc = start_daemon()
             if daemon_proc is None:

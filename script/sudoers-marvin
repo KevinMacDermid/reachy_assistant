@@ -1,0 +1,4 @@
+# Allows the marvin supervisor (running as kevin) to reset the robot's
+# USB hub without a password — the zero-audio recovery path. Scoped to
+# exactly this script; nothing else.
+kevin ALL=(root) NOPASSWD: /home/kevin/reachy_assistant/script/reset_reachy_usb.sh
