@@ -153,9 +153,14 @@ the input contract.
 
 - ✅ Built: `run_reachy_supervisor.py` (daemon + main.py, exit-42 → USB
   reset → restart; SIGTERM forwarded as SIGINT for graceful sleep) +
-  `script/marvin.service` (root, on boot, `Restart=on-failure`) +
-  `script/install_service.sh`
-- ◻ Verify live: install the service, watch a full boot cycle, and
-  ideally catch one real exit-42 recovery
+  `script/marvin.service` (as kevin, on boot, `Restart=on-failure`) +
+  `script/install_service.sh` (also deploys the sudoers rule and the
+  `.asoundrc` ALSA pin — without a PipeWire session, the SDK's default
+  pulse/auto audio path fails headless)
+- ✅ Verified live: service installed and running as kevin; mic held via
+  the asoundrc ALSA pin (journal: "Using .asoundrc audio"), wake word
+  listening
+- ◻ Remaining: survive an actual reboot cycle, and ideally catch one real
+  exit-42 recovery in `journalctl -u marvin`
 - Context: the zero-audio failure recurred (twice in one day), which
   promoted this from optional to required

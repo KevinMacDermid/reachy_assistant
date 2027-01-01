@@ -46,7 +46,7 @@ uv run python script/test_connection.py    # sanity check: connect + antenna wig
 uv run python main.py                      # assistant (⚠ NOT yet ported to the new SDK)
 ```
 
-`main.py` exits with `ZERO_AUDIO_EXIT_CODE` (42) when the mic stops producing samples — that's the signal `run_reachy_supervisor.py` uses to trigger a USB reset + restart. The failure is **recurring** on this Pi (twice in one day): mic streams digital silence while motors keep working; remedy is `script/reset_reachy_usb.sh` (root).
+`main.py` exits with `ZERO_AUDIO_EXIT_CODE` (42) when the mic stops producing samples — that's the signal `run_reachy_supervisor.py` uses to trigger a USB reset + restart. The failure is **recurring** on this Pi (twice in one day): mic streams digital silence while motors keep working; remedy is `sudo ./script/reset_reachy_usb.sh` (the supervisor does this automatically via its sudoers rule).
 
 ## Current Work: Porting to new library versions
 

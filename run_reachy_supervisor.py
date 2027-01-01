@@ -2,13 +2,14 @@
 """Marvin supervisor for the Pi 5: daemon + assistant with self-recovery.
 
 Production mode: the systemd service (script/marvin.service, installed by
-script/install_service.sh) runs this as root on boot. Also fine to run in
+script/install_service.sh) runs this as kevin on boot. Also fine to run in
 a foreground terminal for debugging (Ctrl+C stops everything cleanly).
 
 Recovery: main.py exits with code 42 (ZERO_AUDIO_EXIT_CODE) when the mic
 streams digital silence — the recurring USB-wedging failure on this Pi.
 The supervisor then stops the daemon, resets the robot's USB hub
-(script/reset_reachy_usb.sh — needs root), restarts the daemon, and
+(script/reset_reachy_usb.sh via sudo — passwordless through the scoped
+sudoers rule in /etc/sudoers.d/marvin), restarts the daemon, and
 restarts the assistant. Any other exit stops the supervisor; systemd's
 Restart=on-failure brings the whole stack back after 10s.
 
